@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FreeGameHub - Upload & Play HTML5 Games</title>
+  <!-- JSZip library to unzip uploaded game folders in the browser -->
+  <script src="https://cloudflare.com"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+    }
+    .container { max-width: 1000px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+      padding-bottom: 15px;
+      margin-bottom: 25px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .upload-box {
+      background: var(--card);
+      padding: 20px;
+      border-radius: 10px;
+      margin-bottom: 30px;
+      display: grid;
+      gap: 12px;
+      grid-template-columns: 1fr 1fr auto;
+      align-items: end;
+    }
+    .input-group { display: flex; flex-direction: column; gap: 5px; }
+    label { font-size: 0.85rem; color: var(--muted); }
+    input[type="text"], input[type="file"] {
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: var(--text);
+      padding: 10px;
+      border-radius: 6px;
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 11px 20px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 20px;
+    }
+    .game-card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid #334155;
+    }
+    .game-card h3 { margin: 0 0 8px 0; }
+    .game-card p { color: var(--muted); font-size: 0.9rem; margin: 0 0 15px 0; }
+    /* Modal Player */
+    #player-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      z-index: 100;
+    }
+    .player-header {
+      width: 90%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    iframe {
+      width: 90%;
+      max-width: 960px;
+      height: 75vh;
+      background: #000;
+      border: 2px solid #334155;
+      border-radius: 8px;
+    }
+    .close-btn { background: #ef4444; }
+    .close-btn:hover { background: #dc2626; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>🎮 FreeGameHub (MVP)</h1>
+    <span style="color: var(--muted); font-size: 0.9rem;">Upload any HTML5 game (.zip)</span>
+  </header>
+
+  <!-- Upload Form -->
+  <div class="upload-box">
+    <div class="input-group">
+      <label for="game-title">Game Title</label>
+      <input type="text" id="game-title" placeholder="e.g., Space Shooter">
+    </div>
+    <div class="input-group">
+      <label for="game-zip">Game Folder (.zip containing index.html)</label>
+      <input type="file" id="game-zip" accept=".zip">
+    </div>
+    <button onclick="handleUpload()">Upload Game</button>
+  </div>
+
+  <!-- Game Library -->
+  <h2>Uploaded Games</h2>
+  <div class="grid" id="game-grid"></div>
+</div>
+
+<!-- Sandboxed Game Player Modal -->
+<div id="player-modal">
+  <div class="player-header">
+    <h2 id="playing-title" style="margin:0;">Playing Game</h2>
+    <button class="close-btn" onclick="closePlayer()">Close Game ✕</button>
+  </div>
+  <iframe id="game-frame" sandbox="allow-scripts allow-pointer-lock"></iframe>
+</div>
+
+<script>
+  const games = [];
+
+  // Pre-load a built-in demo game so the grid isn't empty on first open
+  const demoHtml = `
+    <body style="margin:0;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;">
+      <h2>Click the Target!</h2>
+      <p>Score: <span id="s">0</span></p>
+      <button id="btn" style="padding:20px;font-size:20px;cursor:pointer;background:#3b82f6;color:white;border:none;border-radius:50%;">🎯</button>
+      <script>
+        let score = 0;
+        const btn = document.getElementById('btn');
+        btn.onclick = () => {
+          score++;
+          document.getElementById('s').innerText = score;
+          btn.style.transform = 'translate(' + (Math.random()*200-100) + 'px,' + (Math.random()*150-75) + 'px)';
+        };
+      <\/script>
+    </body>`;
+  games.push({
+    title: "Target Clicker (Built-in Demo)",
+    description: "Click the target as fast as you can!",
+    url: URL.createObjectURL(new Blob([demoHtml], { type: 'text/html' }))
+  });
+
+  async function handleUpload() {
+    const titleInput = document.getElementById('game-title');
+    const fileInput = document.getElementById('game-zip');
+    const title = titleInput.value.trim() || "Untitled Game";
+    const file = fileInput.files[0];
+
+    if (!file) {
+      alert("Please select a .zip file containing your HTML5 game.");
+      return;
+    }
+
+    try {
+      const zip = await JSZip.loadAsync(file);
+      // Find index.html anywhere inside the zip
+      const indexFile = Object.values(zip.files).find(f => f.name.endsWith('index.html') && !f.dir);
+
+      if (!indexFile) {
+        alert("Error: Your .zip file must contain an index.html file.");
+        return;
+      }
+
+      // Extract index.html content and create a playable local Blob URL
+      const htmlContent = await indexFile.async("string");
+      const blob = new Blob([htmlContent], { type: 'text/html' });
+      const gameUrl = URL.createObjectURL(blob);
+
+      games.unshift({
+        title: title,
+        description: `Uploaded file: ${file.name}`,
+        url: gameUrl
+      });
+
+      titleInput.value = '';
+      fileInput.value = '';
+      renderGames();
+    } catch (err) {
+      alert("Failed to read zip file: " + err.message);
+    }
+  }
+
+  function renderGames() {
+    const grid = document.getElementById('game-grid');
+    grid.innerHTML = games.map((g, index) => `
+      <div class="game-card">
+        <div>
+          <h3>${escapeHtml(g.title)}</h3>
+          <p>${escapeHtml(g.description)}</p>
+        </div>
+        <button onclick="playGame(${index})">▶ Play Now</button>
+      </div>
+    `).join('');
+  }
+
+  function playGame(index) {
+    const game = games[index];
+    document.getElementById('playing-title').innerText = game.title;
+    document.getElementById('game-frame').src = game.url;
+    document.getElementById('player-modal').style.display = 'flex';
+  }
+
+  function closePlayer() {
+    document.getElementById('game-frame').src = 'about:blank';
+    document.getElementById('player-modal').style.display = 'none';
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+
+  renderGames();
+</script>
+
+</body>
+</html>
