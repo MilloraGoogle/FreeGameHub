@@ -4,8 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FreeGameHub - Upload & Play HTML5 Games</title>
-  <!-- JSZip library to unzip uploaded game folders in the browser -->
-  <script src="https://cloudflare.com"></script>
+  <!-- Primary JSZip CDN -->
+  <script src="https://jsdelivr.net"></script>
+  <!-- Backup JSZip CDN in case the first is blocked -->
+  <script>
+    if (typeof JSZip === 'undefined') {
+      document.write('<script src="https://unpkg.com"><\/script>');
+    }
+  </script>
   <style>
     :root {
       --bg: #0f172a;
@@ -77,7 +83,6 @@
     }
     .game-card h3 { margin: 0 0 8px 0; }
     .game-card p { color: var(--muted); font-size: 0.9rem; margin: 0 0 15px 0; }
-    /* Modal Player */
     #player-modal {
       display: none;
       position: fixed;
@@ -116,11 +121,10 @@
     <span style="color: var(--muted); font-size: 0.9rem;">Upload any HTML5 game (.zip)</span>
   </header>
 
-  <!-- Upload Form -->
   <div class="upload-box">
     <div class="input-group">
       <label for="game-title">Game Title</label>
-      <input type="text" id="game-title" placeholder="e.g., Space Shooter">
+      <input type="text" id="game-title" placeholder="e.g., 2048">
     </div>
     <div class="input-group">
       <label for="game-zip">Game Folder (.zip containing index.html)</label>
@@ -129,24 +133,22 @@
     <button onclick="handleUpload()">Upload Game</button>
   </div>
 
-  <!-- Game Library -->
   <h2>Uploaded Games</h2>
   <div class="grid" id="game-grid"></div>
 </div>
 
-<!-- Sandboxed Game Player Modal -->
 <div id="player-modal">
   <div class="player-header">
     <h2 id="playing-title" style="margin:0;">Playing Game</h2>
     <button class="close-btn" onclick="closePlayer()">Close Game ✕</button>
   </div>
-  <iframe id="game-frame" sandbox="allow-scripts allow-pointer-lock"></iframe>
+  <iframe id="game-frame" sandbox="allow-scripts allow-pointer-lock allow-same-origin"></iframe>
 </div>
 
 <script>
   const games = [];
 
-  // Pre-load a built-in demo game so the grid isn't empty on first open
+  // Built-in demo game
   const demoHtml = `
     <body style="margin:0;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;">
       <h2>Click the Target!</h2>
@@ -169,6 +171,11 @@
   });
 
   async function handleUpload() {
+    if (typeof JSZip === 'undefined') {
+      alert("JSZip library failed to load. Check your internet connection or download jszip.min.js locally.");
+      return;
+    }
+
     const titleInput = document.getElementById('game-title');
     const fileInput = document.getElementById('game-zip');
     const title = titleInput.value.trim() || "Untitled Game";
@@ -181,7 +188,6 @@
 
     try {
       const zip = await JSZip.loadAsync(file);
-      // Find index.html anywhere inside the zip
       const indexFile = Object.values(zip.files).find(f => f.name.endsWith('index.html') && !f.dir);
 
       if (!indexFile) {
@@ -189,8 +195,29 @@
         return;
       }
 
-      // Extract index.html content and create a playable local Blob URL
-      const htmlContent = await indexFile.async("string");
+      const basePath = indexFile.name.replace(/index\.html$/, '');
+      let htmlContent = await indexFile.async("string");
+
+      // Bundle external CSS files inside the zip
+      const cssRegex = /<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi;
+      for (const match of [...htmlContent.matchAll(cssRegex)]) {
+        const zipEntry = zip.file(basePath + match[1]);
+        if (zipEntry) {
+          const cssText = await zipEntry.async("string");
+          htmlContent = htmlContent.replace(match[0], `<style>${cssText}</style>`);
+        }
+      }
+
+      // Bundle external JS files inside the zip
+      const jsRegex = /<script[^>]+src=["']([^"']+\.js)["'][^>]*><\/script>/gi;
+      for (const match of [...htmlContent.matchAll(jsRegex)]) {
+        const zipEntry = zip.file(basePath + match[1]);
+        if (zipEntry) {
+          const jsText = await zipEntry.async("string");
+          htmlContent = htmlContent.replace(match[0], `<script>${jsText}<\/script>`);
+        }
+      }
+
       const blob = new Blob([htmlContent], { type: 'text/html' });
       const gameUrl = URL.createObjectURL(blob);
 
