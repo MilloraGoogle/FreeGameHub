@@ -3,15 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FreeHub - Upload & Play HTML5 Games</title>
-  <!-- Primary JSZip CDN -->
-  <script src="https://jsdelivr.net"></script>
-  <!-- Backup JSZip CDN in case the first is blocked -->
-  <script>
-    if (typeof JSZip === 'undefined') {
-      document.write('<script src="https://unpkg.com"><\/script>');
-    }
-  </script>
+  <title>FreeGameHub - Upload & Play HTML5 Games</title>
+  <script src="https://cloudflare.com"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -148,7 +141,6 @@
 <script>
   const games = [];
 
-  // Built-in demo game
   const demoHtml = `
     <body style="margin:0;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;">
       <h2>Click the Target!</h2>
@@ -172,7 +164,7 @@
 
   async function handleUpload() {
     if (typeof JSZip === 'undefined') {
-      alert("JSZip library failed to load. Check your internet connection or download jszip.min.js locally.");
+      alert("JSZip is still blocked by your browser or internet connection.");
       return;
     }
 
@@ -198,7 +190,6 @@
       const basePath = indexFile.name.replace(/index\.html$/, '');
       let htmlContent = await indexFile.async("string");
 
-      // Bundle external CSS files inside the zip
       const cssRegex = /<link[^>]+href=["']([^"']+\.css)["'][^>]*>/gi;
       for (const match of [...htmlContent.matchAll(cssRegex)]) {
         const zipEntry = zip.file(basePath + match[1]);
@@ -208,7 +199,6 @@
         }
       }
 
-      // Bundle external JS files inside the zip
       const jsRegex = /<script[^>]+src=["']([^"']+\.js)["'][^>]*><\/script>/gi;
       for (const match of [...htmlContent.matchAll(jsRegex)]) {
         const zipEntry = zip.file(basePath + match[1]);
